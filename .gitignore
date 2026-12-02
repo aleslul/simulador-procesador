@@ -1,0 +1,29 @@
+# Compilación y Maven (aplica a cualquier subcarpeta, incluido backend/target/)
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
+*.jar
+*.war
+*.ear
+
+# IDEs (IntelliJ IDEA, VS Code, Eclipse)
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+.vscode/
+.settings/
+.classpath
+.project
+
+# Frontend (por si usan Node/Vite o empaquetadores)
+node_modules/
+dist/
+build/
+
+# Sistema operativo, logs y archivos temporales
+.DS_Store
+Thumbs.db
+*.log
+repomix-output*.xml

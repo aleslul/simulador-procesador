@@ -1,0 +1,36 @@
+package com.becerra.uss.simulador.model;
+
+public record SenalesControl(
+        boolean regDst,
+        boolean aluSrc,
+        boolean memToReg,
+        boolean regWrite,
+        boolean memRead,
+        boolean memWrite,
+        boolean branch,
+        boolean jump,
+        String aluOp,
+        String aluControl) {
+
+    public static SenalesControl nop() {
+        return new SenalesControl(false, false, false, false, false, false, false, false, "00", "NOP");
+    }
+
+    public static SenalesControl para(Opcode op) {
+        return switch (op) {
+            case NOP -> nop();
+            case ADD, SUB, AND, OR, SLT -> new SenalesControl(
+                    true, false, false, true, false, false, false, false, op.getAluOp(), op.getAluControl());
+            case ADDI -> new SenalesControl(
+                    false, true, false, true, false, false, false, false, op.getAluOp(), op.getAluControl());
+            case LW -> new SenalesControl(
+                    false, true, true, true, true, false, false, false, op.getAluOp(), op.getAluControl());
+            case SW -> new SenalesControl(
+                    false, true, false, false, false, true, false, false, op.getAluOp(), op.getAluControl());
+            case BEQ, BNE -> new SenalesControl(
+                    false, false, false, false, false, false, true, false, op.getAluOp(), op.getAluControl());
+            case J -> new SenalesControl(
+                    false, false, false, false, false, false, false, true, op.getAluOp(), op.getAluControl());
+        };
+    }
+}
