@@ -1,6 +1,7 @@
 package com.becerra.uss.simulador.model;
 
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO;
+import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.AluDetalleDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.DatapathCicloDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.EstadisticasPredictorDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.FilaDiagramaDTO;
@@ -116,6 +117,8 @@ public class ProcesadorMips {
         List<String> componentes = new ArrayList<>();
         Map<String, String> mux = new LinkedHashMap<>();
         String etapaNombre = "";
+        SenalesControl senalesCiclo = SenalesControl.nop();
+        AluDetalleDTO aluDetalle = null;
 
         switch (etapaSinPipeline) {
             case 0 -> { // IF
@@ -125,6 +128,7 @@ public class ProcesadorMips {
                     return construirEstado("Programa finalizado.");
                 }
                 etapaNombre = "IF";
+                senalesSinPipeline = SenalesControl.nop();
                 pcActualSinPipeline = pc;
                 instActualSinPipeline = memoriaInstrucciones.get(pc / 4);
                 idInstSinPipeline = ++secuenciaInst;
@@ -137,6 +141,7 @@ public class ProcesadorMips {
             case 1 -> { // ID
                 etapaNombre = "ID";
                 senalesSinPipeline = SenalesControl.para(instActualSinPipeline.opcode());
+                senalesCiclo = SenalesControl.nop();
                 valRsSp = registros.leer(instActualSinPipeline.rs());
                 valRtSp = registros.leer(instActualSinPipeline.rt());
                 registrarDiagrama(idInstSinPipeline, pcActualSinPipeline, instActualSinPipeline.texto(), ciclosReloj, "ID");
@@ -147,9 +152,23 @@ public class ProcesadorMips {
             }
             case 2 -> { // EX
                 etapaNombre = "EX";
+                senalesCiclo = senalesSinPipeline.soloEtapaEx();
                 int opB = senalesSinPipeline.aluSrc() ? instActualSinPipeline.inmediato() : valRtSp;
-                resAluSp = ejecutarAlu(senalesSinPipeline.aluControl(), valRsSp, opB);
+                String aluCtrl = senalesSinPipeline.aluControl();
+                resAluSp = ejecutarAlu(aluCtrl, valRsSp, opB);
                 regDestSp = senalesSinPipeline.regDst() ? instActualSinPipeline.rd() : instActualSinPipeline.rt();
+
+                if (!"NOP".equals(aluCtrl)) {
+                    aluDetalle = new AluDetalleDTO(
+                            aluCtrl,
+                            valRsSp,
+                            opB,
+                            resAluSp,
+                            resAluSp == 0,
+                            detectarOverflow(instActualSinPipeline.opcode(), valRsSp, opB),
+                            instActualSinPipeline.texto());
+                }
+
                 mux.put("ALUSrc", senalesSinPipeline.aluSrc() ? "1 (Inmediato=" + opB + ")" : "0 (Registro Rt=" + opB + ")");
                 mux.put("RegDst", senalesSinPipeline.regDst() ? "1 (Rd=" + BancoRegistros.nombreDe(regDestSp) + ")" : "0 (Rt=" + BancoRegistros.nombreDe(regDestSp) + ")");
                 componentes.addAll(List.of("ALU", "Control ALU"));
@@ -167,12 +186,13 @@ public class ProcesadorMips {
                     mux.put("PCSrc", "Jump -> PC=" + pc);
                     eventos.add("EX: Salto incondicional J -> PC=" + pc);
                 } else {
-                    eventos.add("EX: ALU (" + senalesSinPipeline.aluControl() + ") = " + resAluSp);
+                    eventos.add("EX: ALU (" + aluCtrl + ") = " + resAluSp);
                 }
                 registrarDiagrama(idInstSinPipeline, pcActualSinPipeline, instActualSinPipeline.texto(), ciclosReloj, "EX");
             }
             case 3 -> { // MEM
                 etapaNombre = "MEM";
+                senalesCiclo = senalesSinPipeline.soloEtapaMem();
                 datoMemSp = 0;
                 if (senalesSinPipeline.memRead()) {
                     datoMemSp = memoriaDatos.leerPalabra(resAluSp);
@@ -189,6 +209,7 @@ public class ProcesadorMips {
             }
             case 4 -> { // WB
                 etapaNombre = "WB";
+                senalesCiclo = senalesSinPipeline.soloEtapaWb();
                 if (senalesSinPipeline.regWrite() && regDestSp != 0) {
                     int valorEscribir = senalesSinPipeline.memToReg() ? datoMemSp : resAluSp;
                     registros.escribir(regDestSp, valorEscribir);
@@ -208,8 +229,8 @@ public class ProcesadorMips {
 
         etapaSinPipeline = (etapaSinPipeline + 1) % 5;
         ultimoDatapath = new DatapathCicloDTO(
-                senalesSinPipeline, mux, componentes, "00", "00", null,
-                false, false, false, "Sin Pipeline - Etapa activa: " + etapaNombre);
+                senalesCiclo, mux, componentes, "00", "00", null,
+                false, false, false, aluDetalle, "Sin Pipeline - Etapa activa: " + etapaNombre);
         ultimosEventos = eventos;
         return construirEstado("Ciclo " + ciclosReloj + " [" + etapaNombre + "]: " + String.join(" | ", eventos));
     }
@@ -320,15 +341,28 @@ public class ProcesadorMips {
 
         // 4. Etapa EX (procesa idEx)
         ExMem nextExMem = ExMem.crearBurbuja();
+        AluDetalleDTO aluDetalle = null;
         boolean falloPrediccionEx = false;
         int pcCorreccionEx = 0;
         if (!idEx.burbuja()) {
             registrarDiagrama(idEx.idInst(), idEx.pc(), idEx.instruccion().texto(), ciclosReloj, "EX");
             int opB = idEx.senales().aluSrc() ? idEx.inmediatoExtendido() : datoRtFwd;
-            int resAlu = ejecutarAlu(idEx.senales().aluControl(), opA, opB);
+            String aluCtrl = idEx.senales().aluControl();
+            int resAlu = ejecutarAlu(aluCtrl, opA, opB);
             int regDest = idEx.senales().regDst() ? idEx.rd() : idEx.rt();
             int dirSalto = idEx.pcMas4() + (idEx.inmediatoExtendido() << 2);
             boolean saltoTomado = false;
+
+            if (!"NOP".equals(aluCtrl)) {
+                aluDetalle = new AluDetalleDTO(
+                        aluCtrl,
+                        opA,
+                        opB,
+                        resAlu,
+                        resAlu == 0,
+                        detectarOverflow(idEx.instruccion().opcode(), opA, opB),
+                        idEx.instruccion().texto());
+            }
 
             componentes.addAll(List.of("ALU", "Control ALU"));
             mux.put("ALUSrc", idEx.senales().aluSrc() ? "1 (Imm=" + opB + ")" : "0 (Rt=" + opB + ")");
@@ -348,7 +382,7 @@ public class ProcesadorMips {
                     eventos.add("EX: Predicción correcta en " + idEx.instruccion().texto());
                 }
             } else {
-                eventos.add("EX: " + idEx.instruccion().texto() + " -> ALU(" + idEx.senales().aluControl() + ") = " + resAlu);
+                eventos.add("EX: " + idEx.instruccion().texto() + " -> ALU(" + aluCtrl + ") = " + resAlu);
             }
 
             nextExMem = new ExMem(
@@ -410,7 +444,6 @@ public class ProcesadorMips {
                 riesgosControl++;
                 eventos.add("ID: Salto incondicional " + instId.texto() + " -> PC=" + pcDestinoId);
             } else if (sc.branch() && config.resolucionSaltoEnId()) {
-                // Forwarding hacia ID si está habilitado
                 if (config.forwardingHabilitado() && !exMem.burbuja() && exMem.senales().regWrite() && exMem.regDestino() != 0) {
                     if (exMem.regDestino() == instId.rs()) vRs = exMem.resultadoAlu();
                     if (exMem.regDestino() == instId.rt()) vRt = exMem.resultadoAlu();
@@ -495,7 +528,7 @@ public class ProcesadorMips {
         SenalesControl senalesActivas = !idEx.burbuja() ? idEx.senales() : SenalesControl.nop();
         ultimoDatapath = new DatapathCicloDTO(
                 senalesActivas, mux, componentes, forwardA, forwardB, detalleForwarding,
-                stallDatos, stallEstructural, flushControl,
+                stallDatos, stallEstructural, flushControl, aluDetalle,
                 "Pipeline 5 Etapas - Ciclo " + ciclosReloj);
         ultimosEventos = eventos;
         return construirEstado("Ciclo " + ciclosReloj + ": " + String.join(" | ", eventos));
@@ -508,13 +541,11 @@ public class ProcesadorMips {
         if (!usaRs && !usaRt) return false;
 
         if (config.forwardingHabilitado()) {
-            // Caso clásico Load-Use (forwarding no alcanza)
             if (!idEx.burbuja() && idEx.senales().memRead() && idEx.rt() != 0) {
                 if ((usaRs && idEx.rt() == instId.rs()) || (usaRt && idEx.rt() == instId.rt())) {
                     return true;
                 }
             }
-            // Si el salto se resuelve en ID, requiere que el productor en EX (o LW en MEM) termine
             if (config.resolucionSaltoEnId() && op.esSaltoCondicional()) {
                 if (!idEx.burbuja() && idEx.senales().regWrite()) {
                     int destEx = idEx.senales().regDst() ? idEx.rd() : idEx.rt();
@@ -531,7 +562,6 @@ public class ProcesadorMips {
             return false;
         }
 
-        // Sin forwarding: cualquier dependencia RAW con EX o MEM obliga a insertar burbuja
         if (!idEx.burbuja() && idEx.senales().regWrite()) {
             int destEx = idEx.senales().regDst() ? idEx.rd() : idEx.rt();
             if (destEx != 0 && ((usaRs && destEx == instId.rs()) || (usaRt && destEx == instId.rt()))) {
@@ -562,6 +592,19 @@ public class ProcesadorMips {
         };
     }
 
+    private boolean detectarOverflow(Opcode opcode, int a, int b) {
+        try {
+            if (opcode == Opcode.ADD || opcode == Opcode.ADDI) {
+                Math.addExact(a, b);
+            } else if (opcode == Opcode.SUB) {
+                Math.subtractExact(a, b);
+            }
+            return false;
+        } catch (ArithmeticException e) {
+            return true;
+        }
+    }
+
     private boolean evaluarSalto(Opcode op, int a, int b) {
         return op == Opcode.BEQ ? (a == b) : (a != b);
     }
@@ -589,6 +632,10 @@ public class ProcesadorMips {
             diagrama.add(new FilaDiagramaDTO(f.idInst, f.pc, f.texto, Map.copyOf(f.etapasPorCiclo)));
         }
 
+        Integer datoAEscribirMemWb = (!memWb.burbuja() && memWb.senales().regWrite() && memWb.regDestino() != 0)
+                ? (memWb.senales().memToReg() ? memWb.datoLeidoMem() : memWb.resultadoAlu())
+                : null;
+
         return new EstadoSimulacionDTO(
                 config,
                 pc,
@@ -607,10 +654,10 @@ public class ProcesadorMips {
                 registros.estadoNombrado(),
                 memoriaDatos.estadoPalabras(),
                 listado,
-                new RegistroPipelineDTO("IF/ID", ifId.burbuja(), ifId.pc(), ifId.instruccion().texto(), null, null, null),
-                new RegistroPipelineDTO("ID/EX", idEx.burbuja(), idEx.pc(), idEx.instruccion().texto(), idEx.senales(), idEx.datoRs(), idEx.datoRt()),
-                new RegistroPipelineDTO("EX/MEM", exMem.burbuja(), exMem.pc(), exMem.instruccion().texto(), exMem.senales(), exMem.resultadoAlu(), exMem.regDestino()),
-                new RegistroPipelineDTO("MEM/WB", memWb.burbuja(), memWb.pc(), memWb.instruccion().texto(), memWb.senales(), memWb.datoLeidoMem(), memWb.regDestino()),
+                new RegistroPipelineDTO("IF/ID", ifId.burbuja(), ifId.pc(), ifId.instruccion().texto(), null, null, null, null),
+                new RegistroPipelineDTO("ID/EX", idEx.burbuja(), idEx.pc(), idEx.instruccion().texto(), idEx.senales(), idEx.datoRs(), idEx.datoRt(), null),
+                new RegistroPipelineDTO("EX/MEM", exMem.burbuja(), exMem.pc(), exMem.instruccion().texto(), exMem.senales(), exMem.resultadoAlu(), exMem.regDestino(), null),
+                new RegistroPipelineDTO("MEM/WB", memWb.burbuja(), memWb.pc(), memWb.instruccion().texto(), memWb.senales(), memWb.datoLeidoMem(), memWb.regDestino(), datoAEscribirMemWb),
                 ultimoDatapath,
                 new EstadisticasPredictorDTO(
                         predictor.getPolitica().name(),

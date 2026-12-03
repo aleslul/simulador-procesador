@@ -43,7 +43,17 @@ public record EstadoSimulacionDTO(
             String instruccion,
             SenalesControl senales,
             Integer valorPrincipal,
-            Integer valorSecundario) {}
+            Integer valorSecundario,
+            Integer datoAEscribir) {}
+
+    public record AluDetalleDTO(
+            String operacion,
+            Integer entradaA,
+            Integer entradaB,
+            Integer resultado,
+            boolean zero,
+            boolean overflow,
+            String instruccion) {}
 
     public record DatapathCicloDTO(
             SenalesControl senalesActivas,
@@ -55,12 +65,13 @@ public record EstadoSimulacionDTO(
             boolean stallDatosActivo,
             boolean stallEstructuralActivo,
             boolean flushActivo,
+            AluDetalleDTO alu,
             String resumen) {
 
         public static DatapathCicloDTO inicial() {
             return new DatapathCicloDTO(
                     SenalesControl.nop(), Map.of(), List.of(), "00", "00", null,
-                    false, false, false, "Listo para iniciar");
+                    false, false, false, null, "Listo para iniciar");
         }
     }
 

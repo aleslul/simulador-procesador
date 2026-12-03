@@ -3,6 +3,7 @@ package com.becerra.uss.simulador.service;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO;
 import com.becerra.uss.simulador.DTO.RespuestaInicioDTO;
 import com.becerra.uss.simulador.DTO.ResultadoComparacionDTO;
+import com.becerra.uss.simulador.DTO.SolicitudOperacionDTO;
 import com.becerra.uss.simulador.DTO.SolicitudSimulacionDTO;
 import com.becerra.uss.simulador.exception.SesionNoEncontradaException;
 import com.becerra.uss.simulador.exception.SimuladorNoInicializadoException;
@@ -20,7 +21,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -31,6 +34,10 @@ public class SimuladorService {
     public static final String SESION_POR_DEFECTO = "default";
     public static final int MAX_CICLOS_POR_DEFECTO = 10_000;
     public static final int MAX_CICLOS_LIMITE = 500_000;
+
+    private static final Set<String> OPERACIONES_PERMITIDAS = Set.of(
+            "ADD", "SUB", "AND", "OR", "SLT", "ADDI", "LW", "SW", "BEQ", "BNE"
+    );
 
     private final ConcurrentMap<String, Sesion> sesiones = new ConcurrentHashMap<>();
     private final int maxSesiones;
@@ -94,6 +101,86 @@ public class SimuladorService {
             sesiones.put(SESION_POR_DEFECTO, sesion);
         }
         return new RespuestaInicioDTO(id, "Simulador MIPS-32 (" + config.modo().name() + ") iniciado.", config, fuente);
+    }
+
+    public RespuestaInicioDTO iniciarOperacion(SolicitudOperacionDTO s) {
+        if (s == null || s.operacion() == null || s.operacion().isBlank()) {
+            throw new SolicitudInvalidaException("OPERACION_INVALIDA",
+                    "Debe indicar una operación válida: ADD, SUB, AND, OR, SLT, ADDI, LW, SW, BEQ, BNE.");
+        }
+
+        String op = s.operacion().trim().toUpperCase(Locale.ROOT);
+        if (!OPERACIONES_PERMITIDAS.contains(op)) {
+            throw new SolicitudInvalidaException("OPERACION_INVALIDA",
+                    "Operación no soportada: '" + s.operacion()
+                            + "'. Permitidas: ADD, SUB, AND, OR, SLT, ADDI, LW, SW, BEQ, BNE.");
+        }
+
+        int tamMemoria = s.tamMemoriaDatosPalabras() != null
+                ? s.tamMemoriaDatosPalabras()
+                : ConfiguracionProcesador.porDefecto().tamMemoriaDatosPalabras();
+        if (tamMemoria < 8 || tamMemoria > 1024) {
+            throw new SolicitudInvalidaException("CONFIGURACION_INVALIDA",
+                    "tamMemoriaDatosPalabras debe estar entre 8 y 1024.");
+        }
+
+        String programa = switch (op) {
+            case "ADD", "SUB", "AND", "OR", "SLT" -> {
+                int a = validarInt32("a", s.a(), op);
+                int b = validarInt32("b", s.b(), op);
+                yield String.join("\n",
+                        ".REG $t1 " + a,
+                        ".REG $t2 " + b,
+                        op + " $t0, $t1, $t2");
+            }
+            case "ADDI" -> {
+                int a = validarInt32("a", s.a(), op);
+                int imm = validarImm16("b", s.b(), op);
+                yield String.join("\n",
+                        ".REG $t1 " + a,
+                        "ADDI $t0, $t1, " + imm);
+            }
+            case "LW" -> {
+                int dato = validarInt32("a", s.a(), op);
+                int dir = validarDireccion(s.direccion(), tamMemoria, op);
+                yield String.join("\n",
+                        ".DATO " + dir + " " + dato,
+                        "LW $t0, " + dir + "($zero)");
+            }
+            case "SW" -> {
+                int valor = validarInt32("a", s.a(), op);
+                int dir = validarDireccion(s.direccion(), tamMemoria, op);
+                yield String.join("\n",
+                        ".REG $t1 " + valor,
+                        "SW $t1, " + dir + "($zero)");
+            }
+            case "BEQ", "BNE" -> {
+                int a = validarInt32("a", s.a(), op);
+                int b = validarInt32("b", s.b(), op);
+                yield String.join("\n",
+                        ".REG $t1 " + a,
+                        ".REG $t2 " + b,
+                        op + " $t1, $t2, FIN",
+                        "ADDI $t3, $zero, 1",
+                        "FIN: ADDI $t4, $zero, 2");
+            }
+            default -> throw new SolicitudInvalidaException("OPERACION_INVALIDA", "Operación no soportada: " + op);
+        };
+
+        SolicitudSimulacionDTO solicitud = new SolicitudSimulacionDTO(
+                s.modo(),
+                null,
+                programa,
+                s.forwardingHabilitado(),
+                s.deteccionRiesgosHabilitada(),
+                s.prediccionSaltos(),
+                s.resolucionSaltoEnId(),
+                s.memoriaUnificada(),
+                s.escrituraMediaCiclo(),
+                s.tipoUnidadControl(),
+                tamMemoria
+        );
+        return iniciar(solicitud, true);
     }
 
     public EstadoSimulacionDTO ejecutarPaso(String sesionId) {
@@ -227,6 +314,48 @@ public class SimuladorService {
             return s.programa();
         }
         return ProgramaPorDefecto.porClave(s != null ? s.ejemplo() : null);
+    }
+
+    private int validarInt32(String campo, Long valor, String op) {
+        if (valor == null) {
+            throw new SolicitudInvalidaException("PARAMETRO_REQUERIDO",
+                    "El campo '" + campo + "' es obligatorio para la operación " + op + ".");
+        }
+        if (valor < Integer.MIN_VALUE || valor > Integer.MAX_VALUE) {
+            throw new SolicitudInvalidaException("VALOR_FUERA_DE_RANGO",
+                    "El campo '" + campo + "' (" + valor + ") está fuera del rango de 32 bits con signo ("
+                            + Integer.MIN_VALUE + " a " + Integer.MAX_VALUE + ").");
+        }
+        return valor.intValue();
+    }
+
+    private int validarImm16(String campo, Long valor, String op) {
+        if (valor == null) {
+            throw new SolicitudInvalidaException("PARAMETRO_REQUERIDO",
+                    "El campo '" + campo + "' (inmediato) es obligatorio para " + op + ".");
+        }
+        if (valor < -32768 || valor > 32767) {
+            throw new SolicitudInvalidaException("VALOR_FUERA_DE_RANGO",
+                    "El inmediato '" + campo + "' (" + valor + ") debe estar entre -32768 y 32767 (16 bits con signo).");
+        }
+        return valor.intValue();
+    }
+
+    private int validarDireccion(Long direccion, int tamMemoriaPalabras, String op) {
+        if (direccion == null) {
+            throw new SolicitudInvalidaException("PARAMETRO_REQUERIDO",
+                    "El campo 'direccion' es obligatorio para la operación " + op + ".");
+        }
+        int maxDir = (tamMemoriaPalabras - 1) * 4;
+        if (direccion < 0 || direccion > maxDir) {
+            throw new SolicitudInvalidaException("DIRECCION_FUERA_DE_RANGO",
+                    "La dirección " + direccion + " está fuera de rango (válido: 0 a " + maxDir + ").");
+        }
+        if (direccion % 4 != 0) {
+            throw new SolicitudInvalidaException("DIRECCION_NO_ALINEADA",
+                    "La dirección " + direccion + " debe ser múltiplo de 4.");
+        }
+        return direccion.intValue();
     }
 
     private void limpiarSesiones() {

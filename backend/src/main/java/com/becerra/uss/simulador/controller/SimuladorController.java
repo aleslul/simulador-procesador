@@ -3,6 +3,7 @@ package com.becerra.uss.simulador.controller;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO;
 import com.becerra.uss.simulador.DTO.RespuestaInicioDTO;
 import com.becerra.uss.simulador.DTO.ResultadoComparacionDTO;
+import com.becerra.uss.simulador.DTO.SolicitudOperacionDTO;
 import com.becerra.uss.simulador.DTO.SolicitudSimulacionDTO;
 import com.becerra.uss.simulador.service.SimuladorService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,11 @@ public class SimuladorController {
     @PostMapping("/sesiones")
     public RespuestaInicioDTO crearSesion(@RequestBody(required = false) SolicitudSimulacionDTO solicitud) {
         return simuladorService.iniciar(solicitud, true);
+    }
+
+    @PostMapping("/operaciones")
+    public RespuestaInicioDTO crearSesionOperacion(@RequestBody(required = false) SolicitudOperacionDTO solicitud) {
+        return simuladorService.iniciarOperacion(solicitud);
     }
 
     @PostMapping("/paso")

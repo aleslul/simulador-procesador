@@ -33,4 +33,16 @@ public record SenalesControl(
                     false, false, false, false, false, false, false, true, op.getAluOp(), op.getAluControl());
         };
     }
+
+    public SenalesControl soloEtapaEx() {
+        return new SenalesControl(regDst, aluSrc, false, false, false, false, branch, jump, aluOp, aluControl);
+    }
+
+    public SenalesControl soloEtapaMem() {
+        return new SenalesControl(false, false, false, false, memRead, memWrite, false, false, "00", "NOP");
+    }
+
+    public SenalesControl soloEtapaWb() {
+        return new SenalesControl(false, false, memToReg, regWrite, false, false, false, false, "00", "NOP");
+    }
 }
