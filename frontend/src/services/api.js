@@ -11,7 +11,6 @@ export const simuladorAPI = {
     return response.json();
   },
 
-  // ¡NUEVO! Conexión al endpoint de operaciones estructuradas
   iniciarOperacion: async (configuracion) => {
     const response = await fetch(`${API_URL}/operaciones`, {
       method: 'POST',
@@ -43,6 +42,17 @@ export const simuladorAPI = {
     const url = sesionId ? `${API_URL}/reset?sesionId=${sesionId}` : `${API_URL}/reset`;
     const response = await fetch(url, { method: 'POST' });
     if (!response.ok) throw new Error('Error al reiniciar el simulador');
+    return response.json();
+  },
+
+  // Conexión al comparador de métricas
+  compararRendimiento: async (configuracion) => {
+    const response = await fetch(`${API_URL}/comparar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(configuracion),
+    });
+    if (!response.ok) throw new Error('Error al generar la comparativa');
     return response.json();
   }
 };

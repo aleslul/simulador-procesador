@@ -7,6 +7,7 @@ import PipelineView from './components/simulator/PipelineView';
 import ControlPanel from './components/simulator/ControlPanel'; 
 import StatePanel from './components/simulator/StatePanel';     
 import TerminalLog from './components/simulator/TerminalLog';   
+import ComparisonModal from './components/simulator/ComparisonModal'; 
 import useSimulador from './hooks/useSimulador';
 import CinematicaIntro from './components/3d/CinematicaIntro';
 
@@ -15,9 +16,10 @@ function App() {
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [initialLabLoad, setInitialLabLoad] = useState(true);
   
-  // ¡ESTADO MEJORADO! Añadidos los campos para la operación.
+  const [showComparison, setShowComparison] = useState(false);
+  
   const [config, setConfig] = useState({
-    tipoEntrada: "ejemplo", // 'ejemplo' o 'operacion'
+    tipoEntrada: "ejemplo", 
     programa: "BASICO_SIN_RIESGOS",
     operacion: "ADD",
     valA: 15,
@@ -29,7 +31,6 @@ function App() {
     deteccionRiesgos: true
   });
   
-  // Incluimos iniciarLaboratorioOperacion
   const { estado, cargandoActivo, error, iniciarLaboratorio, iniciarLaboratorioOperacion, avanzarCiclo, ejecutarTodo, reiniciar } = useSimulador();
 
   const handleIngresar = () => setFaseActual('cinematica');
@@ -37,7 +38,6 @@ function App() {
   const handleTerminarCinematica = async () => {
     setInitialLabLoad(true);
     
-    // Si escogió ejemplo usa la ruta vieja, si escogió operación usa la nueva.
     if (config.tipoEntrada === 'ejemplo') {
       await iniciarLaboratorio({ 
         modo: config.modo, 
@@ -48,7 +48,6 @@ function App() {
     } else {
       await iniciarLaboratorioOperacion({
         operacion: config.operacion,
-        // Si el usuario borró todo y está vacío, asumimos 0
         a: config.valA === '' ? 0 : config.valA,
         b: config.valB === '' ? 0 : config.valB,
         direccion: config.direccion === '' ? 0 : config.direccion,
@@ -67,7 +66,6 @@ function App() {
     setFaseActual('menu');
   };
 
-  // Se encarga de hacer el reinicio dinámico cuando tocas cualquier botón del ControlPanel
   const handleCambiarConfiguracion = async (nuevaConfig) => {
     setConfig(nuevaConfig);
     if (nuevaConfig.tipoEntrada === 'ejemplo') {
@@ -80,7 +78,6 @@ function App() {
     } else {
       await iniciarLaboratorioOperacion({
         operacion: nuevaConfig.operacion,
-        // Si el usuario borró todo y está vacío, asumimos 0
         a: nuevaConfig.valA === '' ? 0 : nuevaConfig.valA,
         b: nuevaConfig.valB === '' ? 0 : nuevaConfig.valB,
         direccion: nuevaConfig.direccion === '' ? 0 : nuevaConfig.direccion,
@@ -143,14 +140,29 @@ function App() {
                 </label>
               </div>
 
-              <div className="flex flex-col gap-4 items-center">
+                           <div className="flex flex-col gap-4 items-center">
                 <Button onClick={handleIngresar} variant="primary">
                   {cargandoActivo === 'inicio' ? 'Iniciando Hardware...' : 'Ingresar al Laboratorio'}
                 </Button>
               </div>
+
+              {/* CRÉDITOS */}
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.9, duration: 0.8 }}
+                className="mt-8 pt-5 border-t border-slate-200/70 text-xs text-slate-400 tracking-widest"
+              >
+                Hecho por: <span className="font-semibold text-slate-500">Vita</span>
+                {' · '}
+                <span className="font-semibold text-slate-500">Aleslul</span>
+                {' · '}
+                <span className="font-semibold text-slate-500">Carlitos</span>
+              </motion.p>
             </div>
           </motion.div>
         )}
+        
       </AnimatePresence>
 
       {/* CAPA 3: EL LABORATORIO 2D */}
@@ -181,10 +193,11 @@ function App() {
               {isFocusMode && (
                 <motion.div variants={elevacion} initial="oculto" animate="visible" transition={{ ...fisicaSuave, delay: 0.1 }} className="absolute top-6 right-6 z-50 flex flex-col gap-3 bg-white/80 backdrop-blur-md p-5 rounded-2xl shadow-2xl border border-slate-200">
                   <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest text-center mb-1">Controles</h3>
-                  <Button variant="accent" onClick={avanzarCiclo} disabled={cargandoActivo !== null}>{cargandoActivo === 'paso' ? '...' : '⏭ Paso'}</Button>
-                  <Button variant="secondary" onClick={handleBotonReiniciar} disabled={cargandoActivo !== null}>{cargandoActivo === 'reiniciar' ? '...' : 'Reset'}</Button>
+                  <Button variant="accent" onClick={avanzarCiclo} disabled={cargandoActivo !== null}>{cargandoActivo === 'paso' ? '⏳' : '⏭️ Paso'}</Button>
+                  <Button variant="primary" onClick={ejecutarTodo} disabled={cargandoActivo !== null}>{cargandoActivo === 'todo' ? '⏳' : '▶️ Simular'}</Button>
+                  <Button variant="secondary" onClick={handleBotonReiniciar} disabled={cargandoActivo !== null}>{cargandoActivo === 'reiniciar' ? '⏳' : '🔄 Reset'}</Button>
                   <hr className="border-slate-200 my-1"/>
-                  <Button variant="secondary" onClick={() => { setIsFocusMode(false); setInitialLabLoad(false); }}> Salir</Button>
+                  <Button variant="secondary" onClick={() => { setIsFocusMode(false); setInitialLabLoad(false); }}>❌ Salir Enfoque</Button>
                 </motion.div>
               )}
 
@@ -194,8 +207,21 @@ function App() {
                   <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="flex justify-between items-center shrink-0">
                     <h2 className="text-xl font-bold text-nebula-text">Laboratorio Principal</h2>
                     <div className="flex gap-3">
-                      <Button onClick={() => { setIsFocusMode(true); setInitialLabLoad(false); }} variant="accent"> Pantalla Completa</Button>
-                      <Button onClick={handleSalirLaboratorio} variant="secondary">Salir del simulador</Button>
+                      
+                      {/* BOTÓN NATIVO: Ahora sí no hay forma de que falle */}
+                      <button 
+                        onClick={() => setShowComparison(true)} 
+                        className="px-6 py-2.5 rounded-full text-sm font-semibold tracking-wide transition-all duration-300 ease-in-out shadow-md bg-amber-400 hover:bg-amber-500 text-amber-950 hover:scale-105 active:scale-95 cursor-pointer"
+                      >
+                         Comparar Rendimiento
+                      </button>
+
+                      <Button onClick={() => { setIsFocusMode(true); setInitialLabLoad(false); }} variant="accent">
+                        Pantalla Completa
+                      </Button>
+                      <Button onClick={handleSalirLaboratorio} variant="secondary">
+                        Salir del simulador
+                      </Button>
                     </div>
                   </motion.div>
                 )}
@@ -215,6 +241,13 @@ function App() {
               </div>
             </Layout>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* CAPA 4: MODAL DE COMPARACIÓN */}
+      <AnimatePresence>
+        {showComparison && (
+          <ComparisonModal config={config} onClose={() => setShowComparison(false)} />
         )}
       </AnimatePresence>
 
