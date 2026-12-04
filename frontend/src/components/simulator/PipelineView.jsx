@@ -1,7 +1,52 @@
+import { useState } from 'react';
+import SpaceTimeModal from './SpaceTimeModal';
+
 export default function PipelineView({ estado, modo }) {
+  const [vistaActiva, setVistaActiva] = useState('pipeline'); // 'pipeline' | 'diagrama'
+
+  const renderToggleButtons = () => (
+    <div className="flex items-center gap-2 bg-nebula-bg p-1 rounded-full border border-nebula-border">
+      <button
+        type="button"
+        onClick={() => setVistaActiva('pipeline')}
+        className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+          vistaActiva === 'pipeline'
+            ? 'bg-nebula-surface text-nebula-primary shadow-sm'
+            : 'text-nebula-text/60 hover:text-nebula-text'
+        }`}
+      >
+        {modo === 'SIN_PIPELINE' ? 'Modo Secuencial' : 'Registros Pipeline'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setVistaActiva('diagrama')}
+        className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+          vistaActiva === 'diagrama'
+            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-sm'
+            : 'text-nebula-text/60 hover:text-nebula-text'
+        }`}
+      >
+        Diagrama Espacio-Tiempo
+      </button>
+    </div>
+  );
+
+  if (vistaActiva === 'diagrama') {
+    return (
+      <div className="w-full bg-nebula-surface/50 rounded-xl border border-nebula-border p-4 flex flex-col gap-3">
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest bg-nebula-bg px-3 py-1.5 rounded-lg border border-nebula-border shadow-sm">
+            Diagrama Espacio-Tiempo
+          </h3>
+          {renderToggleButtons()}
+        </div>
+        <SpaceTimeModal estado={estado} embedded onClose={() => setVistaActiva('pipeline')} />
+      </div>
+    );
+  }
+
   // --- VISTA SECUENCIAL ---
   if (modo === 'SIN_PIPELINE') {
-    // Extraemos en qué etapa se quedó el backend según el texto del resumen
     const resumen = estado?.datapath?.resumen || 'Esperando inicio...';
     const etapaActiva = resumen.includes('IF') ? 'FETCH' :
                         resumen.includes('ID') ? 'DECODE' :
@@ -11,10 +56,11 @@ export default function PipelineView({ estado, modo }) {
 
     return (
       <div className="w-full bg-nebula-surface/50 rounded-xl border border-nebula-border p-4 flex flex-col gap-3">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap justify-between items-center gap-2">
           <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest bg-nebula-bg px-3 py-1.5 rounded-lg border border-nebula-border shadow-sm">
             Modo Secuencial Activo
           </h3>
+          {renderToggleButtons()}
         </div>
         <div className="flex gap-3 h-full min-h-[120px] items-center justify-center bg-nebula-surface border-2 border-nebula-purple/30 rounded-lg p-6 shadow-inner">
            <div className="flex flex-col items-center gap-2">
@@ -26,7 +72,7 @@ export default function PipelineView({ estado, modo }) {
     );
   }
 
-  // --- VISTA PIPELINE (Tu código original intacto) ---
+  // --- VISTA PIPELINE ---
   const stages = [
     { id: 'IF/ID', name: 'Decode', data: estado?.ifId },
     { id: 'ID/EX', name: 'Execute', data: estado?.idEx },
@@ -36,11 +82,14 @@ export default function PipelineView({ estado, modo }) {
 
   return (
     <div className="w-full bg-nebula-surface/50 rounded-xl border border-nebula-border p-4 relative flex flex-col gap-3">
-      <div className="flex justify-between items-center">
-        <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest bg-nebula-bg px-3 py-1.5 rounded-lg border border-nebula-border shadow-sm">
-          Registros del Pipeline
-        </h3>
-        <span className="text-xs font-semibold text-nebula-text/60">Instrucciones en tránsito</span>
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <div className="flex items-center gap-3">
+          <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest bg-nebula-bg px-3 py-1.5 rounded-lg border border-nebula-border shadow-sm">
+            Registros del Pipeline
+          </h3>
+          <span className="text-xs font-semibold text-nebula-text/60">Instrucciones en tránsito</span>
+        </div>
+        {renderToggleButtons()}
       </div>
 
       <div className="flex gap-3 h-full min-h-[120px]">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Button from './components/common/Button';
 import Layout from './components/layout/Layout';
@@ -10,6 +10,7 @@ import TerminalLog from './components/simulator/TerminalLog';
 import ComparisonModal from './components/simulator/ComparisonModal'; 
 import useSimulador from './hooks/useSimulador';
 import CinematicaIntro from './components/3d/CinematicaIntro';
+import SpaceTimeModal from './components/simulator/SpaceTimeModal';
 
 function App() {
   const [faseActual, setFaseActual] = useState('menu'); 
@@ -17,6 +18,7 @@ function App() {
   const [initialLabLoad, setInitialLabLoad] = useState(true);
   
   const [showComparison, setShowComparison] = useState(false);
+  const [showSpaceTime, setShowSpaceTime] = useState(false);
   
   const [config, setConfig] = useState({
     tipoEntrada: "ejemplo", 
@@ -32,6 +34,17 @@ function App() {
   });
   
   const { estado, cargandoActivo, error, iniciarLaboratorio, iniciarLaboratorioOperacion, avanzarCiclo, ejecutarTodo, reiniciar } = useSimulador();
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isFocusMode) {
+        setIsFocusMode(false);
+        setInitialLabLoad(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFocusMode]);
 
   const handleIngresar = () => setFaseActual('cinematica');
 
@@ -102,14 +115,12 @@ function App() {
   return (
     <div className="relative w-full h-screen overflow-hidden bg-nebula-surface">
       
-      {/* CAPA 1: EL FONDO 3D */}
       <AnimatePresence>
         {faseActual === 'cinematica' && (
           <CinematicaIntro onAnimationComplete={handleTerminarCinematica} fase={faseActual} />
         )}
       </AnimatePresence>
 
-      {/* CAPA 2: EL MENÚ INICIAL */}
       <AnimatePresence>
         {faseActual === 'menu' && (
           <motion.div 
@@ -140,32 +151,16 @@ function App() {
                 </label>
               </div>
 
-                           <div className="flex flex-col gap-4 items-center">
+              <div className="flex flex-col gap-4 items-center">
                 <Button onClick={handleIngresar} variant="primary">
                   {cargandoActivo === 'inicio' ? 'Iniciando Hardware...' : 'Ingresar al Laboratorio'}
                 </Button>
               </div>
-
-              {/* CRÉDITOS */}
-              <motion.p
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.9, duration: 0.8 }}
-                className="mt-8 pt-5 border-t border-slate-200/70 text-xs text-slate-400 tracking-widest"
-              >
-                Hecho por: <span className="font-semibold text-slate-500">Vita</span>
-                {' · '}
-                <span className="font-semibold text-slate-500">Aleslul</span>
-                {' · '}
-                <span className="font-semibold text-slate-500">Carlitos</span>
-              </motion.p>
             </div>
           </motion.div>
         )}
-        
       </AnimatePresence>
 
-      {/* CAPA 3: EL LABORATORIO 2D */}
       <AnimatePresence>
         {faseActual === 'laboratorio' && (
           <motion.div 
@@ -193,11 +188,10 @@ function App() {
               {isFocusMode && (
                 <motion.div variants={elevacion} initial="oculto" animate="visible" transition={{ ...fisicaSuave, delay: 0.1 }} className="absolute top-6 right-6 z-50 flex flex-col gap-3 bg-white/80 backdrop-blur-md p-5 rounded-2xl shadow-2xl border border-slate-200">
                   <h3 className="text-xs font-bold text-nebula-primary uppercase tracking-widest text-center mb-1">Controles</h3>
-                  <Button variant="accent" onClick={avanzarCiclo} disabled={cargandoActivo !== null}>{cargandoActivo === 'paso' ? '⏳' : '⏭️ Paso'}</Button>
-                  <Button variant="primary" onClick={ejecutarTodo} disabled={cargandoActivo !== null}>{cargandoActivo === 'todo' ? '⏳' : '▶️ Simular'}</Button>
-                  <Button variant="secondary" onClick={handleBotonReiniciar} disabled={cargandoActivo !== null}>{cargandoActivo === 'reiniciar' ? '⏳' : '🔄 Reset'}</Button>
+                  <Button variant="accent" onClick={avanzarCiclo} disabled={cargandoActivo !== null}>{cargandoActivo === '⏭ Siguiente paso' ? '...' : 'Paso'}</Button>
+                  <Button variant="secondary" onClick={handleBotonReiniciar} disabled={cargandoActivo !== null}>{cargandoActivo === 'Reset' ? '...' : 'Reset'}</Button>
                   <hr className="border-slate-200 my-1"/>
-                  <Button variant="secondary" onClick={() => { setIsFocusMode(false); setInitialLabLoad(false); }}>❌ Salir Enfoque</Button>
+                  <Button variant="secondary" onClick={() => { setIsFocusMode(false); setInitialLabLoad(false); }}>Salir</Button>
                 </motion.div>
               )}
 
@@ -205,22 +199,19 @@ function App() {
                 
                 {!isFocusMode && (
                   <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="flex justify-between items-center shrink-0">
-                    <h2 className="text-xl font-bold text-nebula-text">Laboratorio Principal</h2>
+                    <h2 className="text-xl font-bold text-nebula-text">Lab Principal</h2>
                     <div className="flex gap-3">
-                      
-                      {/* BOTÓN NATIVO: Ahora sí no hay forma de que falle */}
                       <button 
                         onClick={() => setShowComparison(true)} 
-                        className="px-6 py-2.5 rounded-full text-sm font-semibold tracking-wide transition-all duration-300 ease-in-out shadow-md bg-amber-400 hover:bg-amber-500 text-amber-950 hover:scale-105 active:scale-95 cursor-pointer"
+                        className="px-6 py-2.5 rounded-full text-sm font-semibold tracking-wide transition-all duration-300 ease-in-out shadow-sm bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-200 hover:scale-105 active:scale-95 cursor-pointer"
                       >
-                         Comparar Rendimiento
+                        Comparar
                       </button>
-
                       <Button onClick={() => { setIsFocusMode(true); setInitialLabLoad(false); }} variant="accent">
                         Pantalla Completa
                       </Button>
                       <Button onClick={handleSalirLaboratorio} variant="secondary">
-                        Salir del simulador
+                        Salir
                       </Button>
                     </div>
                   </motion.div>
@@ -228,7 +219,7 @@ function App() {
                 
                 {error && (<div className="bg-red-100 border border-red-300 text-red-700 px-4 py-3 rounded-lg text-sm font-bold shadow-sm">Error: {error}</div>)}
 
-                <motion.div variants={elevacion} initial="oculto" animate="visible" transition={{ ...fisicaSuave, delay: isFocusMode ? 0.1 : (initialLabLoad ? 2.0 : 0.1) }} className={`flex-1 overflow-hidden ${isFocusMode ? 'h-full shadow-2xl rounded-2xl' : 'min-h-[400px]'}`}>
+                <motion.div variants={elevacion} initial="oculto" animate="visible" transition={{ ...fisicaSuave, delay: isFocusMode ? 0.1 : (initialLabLoad ? 2.0 : 0.1) }} className={`flex-1 overflow-hidden ${isFocusMode ? 'h-full shadow-2xl rounded-2xl' : 'min-h-[560px]'}`}>
                   <DatapathCanvas estado={estado} modo={config.modo} />
                 </motion.div>
 
@@ -244,7 +235,12 @@ function App() {
         )}
       </AnimatePresence>
 
-      {/* CAPA 4: MODAL DE COMPARACIÓN */}
+      <AnimatePresence>
+        {showSpaceTime && (
+          <SpaceTimeModal estado={estado} onClose={() => setShowSpaceTime(false)} />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {showComparison && (
           <ComparisonModal config={config} onClose={() => setShowComparison(false)} />
@@ -255,7 +251,7 @@ function App() {
         {faseActual === 'cinematica' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} className="absolute bottom-10 right-10 z-50">
             <Button onClick={handleTerminarCinematica} variant="secondary" className="bg-white/50 backdrop-blur-md border border-slate-200 shadow-xl">
-              ⏭ Saltar Animación
+              Saltar Animación
             </Button>
           </motion.div>
         )}

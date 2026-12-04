@@ -1,7 +1,18 @@
+// ==========================================
+// CONFIGURACIÓN DE ANIMACIÓN 
+// ==========================================
+const TIEMPO_VIAJE = 1.2; // Segundos que tarda la bolita en llegar
+const TIEMPO_PAUSA = 0.4; // Segundos que espera antes del siguiente pulso
+
+const TOTAL_TIEMPO = TIEMPO_VIAJE + TIEMPO_PAUSA;
+const RATIO = (TIEMPO_VIAJE / TOTAL_TIEMPO).toFixed(3);
+const INICIO_FADEOUT = ((TIEMPO_VIAJE - 0.1) / TOTAL_TIEMPO).toFixed(3); 
+// ==========================================
+
 const colorActiveData = "#74E06A"; 
 const colorActiveCtrl = "#608AE6"; 
-const colorForwarding = "#22D3EE"; // Cian brillante para Forwarding
-const colorRisk = "#F87171";       // Rojo para Stalls y Flushes
+const colorForwarding = "#22D3EE"; 
+const colorRisk = "#F87171";       
 const colorInactive = "#CBD5E1"; 
 
 const getTheme = (type, active) => {
@@ -49,11 +60,25 @@ const Wire = ({ d, active, isControl, isForwarding, showParticle }) => (
       stroke={active ? (isForwarding ? colorForwarding : (isControl ? colorActiveCtrl : colorActiveData)) : colorInactive} 
       strokeWidth={active ? (isControl ? "4" : "5") : "3"} 
       strokeDasharray={isControl ? "8,6" : "none"} 
-      className={`transition-all duration-300 ${active && !isControl ? 'animate-pulse' : ''}`} 
+      className="transition-all duration-300" 
     />
     {active && showParticle && (
       <circle r="7" fill={isForwarding ? colorForwarding : colorActiveData} filter="url(#chip-shadow)">
-        <animateMotion dur="1.2s" repeatCount="indefinite" path={d} />
+        <animateMotion
+          dur={`${TOTAL_TIEMPO}s`}
+          repeatCount="indefinite"
+          calcMode="linear"
+          keyPoints="0;1;1"
+          keyTimes={`0;${RATIO};1`}
+          path={d}
+        />
+        <animate
+          attributeName="opacity"
+          dur={`${TOTAL_TIEMPO}s`}
+          repeatCount="indefinite"
+          keyTimes={`0;0.05;${INICIO_FADEOUT};${RATIO};1`}
+          values="0;1;1;0;0"
+        />
       </circle>
     )}
   </g>
@@ -157,8 +182,10 @@ export default function DatapathCanvas({ estado, modo }) {
   };
 
   return (
-    <div className={`w-full h-full min-h-[500px] rounded-2xl border ${isAnyRisk ? 'border-red-400 bg-red-50/30' : 'border-slate-200'} relative flex flex-col shadow-inner overflow-hidden transition-colors duration-500 ${getSequentialBackground()}`}>
-      
+    <div
+      translate="no"
+      className={`w-full h-full min-h-[580px] rounded-2xl border ${isAnyRisk ? 'border-red-400 bg-red-50/30' : 'border-slate-200'} relative flex flex-col shadow-inner overflow-hidden transition-colors duration-500 ${getSequentialBackground()}`}
+    >
       {/* LEYENDA AMPLIADA */}
       <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-xl border border-slate-200 text-[10px] font-bold shadow-sm z-20 flex flex-col gap-2">
         <div className="flex gap-4 border-b border-slate-100 pb-1">
@@ -172,7 +199,7 @@ export default function DatapathCanvas({ estado, modo }) {
       </div>
 
       <div className="absolute inset-0 w-full h-full flex items-center justify-center p-2">
-        <svg aria-label="Datapath Completo" className="w-full h-full drop-shadow-sm" viewBox="-50 -50 1100 700" preserveAspectRatio="xMidYMid meet">
+       <svg aria-label="Datapath Completo" className="w-full h-full drop-shadow-sm" viewBox="-50 -50 1100 760" preserveAspectRatio="xMidYMid meet">
           <defs>
             <filter id="chip-shadow" x="-20%" y="-20%" width="140%" height="140%">
               <feDropShadow dx="3" dy="5" stdDeviation="4" floodColor="#000000" floodOpacity="0.15" />
@@ -296,7 +323,7 @@ export default function DatapathCanvas({ estado, modo }) {
           <Wire isControl active={memReadActive} d="M 400 105 L 795 105 L 795 210" />
           <Wire isControl active={memToRegActive} d="M 400 115 L 905 115 L 905 275" /> 
 
-          {/* CABLES ESPECIALES DE FORWARDING (Con rutas ortogonales perfectas) */}
+          {/* CABLES ESPECIALES DE FORWARDING */}
           <Wire isForwarding showParticle active={isFwdA_EX} d="M 700 260 L 700 180 L 595 180 L 595 230 L 610 230" />
           <Wire isForwarding showParticle active={isFwdB_EX} d="M 700 260 L 700 370 L 595 370 L 595 310 L 610 310" />
           
