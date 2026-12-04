@@ -156,6 +156,20 @@ function App() {
                   {cargandoActivo === 'inicio' ? 'Iniciando Hardware...' : 'Ingresar al Laboratorio'}
                 </Button>
               </div>
+
+              {/* CRÉDITOS */}
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.9, duration: 0.8 }}
+                className="mt-8 pt-5 border-t border-slate-200/70 text-xs text-slate-400 tracking-widest"
+              >
+                Hecho por: <span className="font-semibold text-slate-500">Vita</span>
+                {' · '}
+                <span className="font-semibold text-slate-500">Aleslul</span>
+                {' · '}
+                <span className="font-semibold text-slate-500">Carlitos</span>
+              </motion.p>
             </div>
           </motion.div>
         )}
