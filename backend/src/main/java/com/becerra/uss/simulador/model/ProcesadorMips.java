@@ -4,7 +4,7 @@ import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.AluDetalleDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.DatapathCicloDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.EstadisticasPredictorDTO;
-import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.FilaDiagramaDTO;
+import com.becerra.uss.simulador.DTO.FilaEspacioTiempo;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.InstruccionListadoDTO;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO.RegistroPipelineDTO;
 import com.becerra.uss.simulador.exception.FalloEjecucionException;
@@ -69,6 +69,7 @@ public class ProcesadorMips {
         final int pc;
         final String texto;
         final Map<Integer, String> etapasPorCiclo = new LinkedHashMap<>();
+        int ultimoCiclo = 0;
 
         FilaInterna(int idInst, int pc, String texto) {
             this.idInst = idInst;
@@ -612,6 +613,9 @@ public class ProcesadorMips {
     private void registrarDiagrama(int idInst, int pcInst, String texto, int ciclo, String etapa) {
         FilaInterna fila = historialDiagrama.computeIfAbsent(idInst, k -> new FilaInterna(idInst, pcInst, texto));
         fila.etapasPorCiclo.put(ciclo, etapa);
+        if (ciclo > fila.ultimoCiclo) {
+            fila.ultimoCiclo = ciclo;
+        }
     }
 
     public EstadoSimulacionDTO estadoActual() {
@@ -627,9 +631,13 @@ public class ProcesadorMips {
             listado.add(new InstruccionListadoDTO(i * 4, ins.hex(), ins.texto(), ins.opcode().getFormato().name()));
         }
 
-        List<FilaDiagramaDTO> diagrama = new ArrayList<>();
+        List<FilaEspacioTiempo> diagrama = new ArrayList<>();
         for (FilaInterna f : historialDiagrama.values()) {
-            diagrama.add(new FilaDiagramaDTO(f.idInst, f.pc, f.texto, Map.copyOf(f.etapasPorCiclo)));
+            List<String> ciclos = new ArrayList<>(f.ultimoCiclo);
+            for (int c = 1; c <= f.ultimoCiclo; c++) {
+                ciclos.add(f.etapasPorCiclo.getOrDefault(c, ""));
+            }
+            diagrama.add(new FilaEspacioTiempo(f.texto, ciclos));
         }
 
         Integer datoAEscribirMemWb = (!memWb.burbuja() && memWb.senales().regWrite() && memWb.regDestino() != 0)

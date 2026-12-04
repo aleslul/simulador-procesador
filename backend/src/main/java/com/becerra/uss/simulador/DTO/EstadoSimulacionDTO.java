@@ -30,7 +30,7 @@ public record EstadoSimulacionDTO(
         RegistroPipelineDTO memWb,
         DatapathCicloDTO datapath,
         EstadisticasPredictorDTO predictor,
-        List<FilaDiagramaDTO> diagramaEspacioTiempo,
+        List<FilaEspacioTiempo> diagramaEspacioTiempo,
         List<String> eventosCiclo,
         String logCiclo) {
 
@@ -82,12 +82,6 @@ public record EstadoSimulacionDTO(
             int fallos,
             double precisionPorcentaje,
             Map<String, String> tablaEstados) {}
-
-    public record FilaDiagramaDTO(
-            int idInst,
-            int pc,
-            String instruccion,
-            Map<Integer, String> etapasPorCiclo) {}
 
     public EstadoSimulacionDTO conLog(String nuevoLog) {
         return new EstadoSimulacionDTO(configuracion, pc, ciclosReloj, instruccionesCompletadas, cpi,

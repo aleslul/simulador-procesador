@@ -100,7 +100,12 @@ public class SimuladorService {
         if (comoPorDefecto) {
             sesiones.put(SESION_POR_DEFECTO, sesion);
         }
-        return new RespuestaInicioDTO(id, "Simulador MIPS-32 (" + config.modo().name() + ") iniciado.", config, fuente);
+        return new RespuestaInicioDTO(
+                id,
+                "Simulador MIPS-32 (" + config.modo().name() + ") iniciado.",
+                config,
+                fuente,
+                cpu.estadoActual().diagramaEspacioTiempo());
     }
 
     public RespuestaInicioDTO iniciarOperacion(SolicitudOperacionDTO s) {
