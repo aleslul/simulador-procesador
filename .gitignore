@@ -27,3 +27,5 @@ build/
 Thumbs.db
 *.log
 repomix-output*.xml
+
+CAMBIOS.md

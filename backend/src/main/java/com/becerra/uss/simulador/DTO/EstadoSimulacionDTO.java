@@ -1,7 +1,14 @@
 package com.becerra.uss.simulador.DTO;
 
+import com.becerra.uss.simulador.model.AluControl;
+import com.becerra.uss.simulador.model.Cache;
 import com.becerra.uss.simulador.model.ConfiguracionProcesador;
+import com.becerra.uss.simulador.model.CoprocesadorCp0;
+import com.becerra.uss.simulador.model.EstadoMultiplexores;
+import com.becerra.uss.simulador.model.EventoCiclo;
+import com.becerra.uss.simulador.model.OrigenForwarding;
 import com.becerra.uss.simulador.model.SenalesControl;
+import com.becerra.uss.simulador.model.UnidadControlMicroprogramada;
 
 import java.util.List;
 import java.util.Map;
@@ -22,7 +29,16 @@ public record EstadoSimulacionDTO(
         String error,
         int[] bancoRegistrosArreglo,
         Map<String, Integer> bancoRegistros,
+        int hi,
+        int lo,
+        CoprocesadorCp0.Snapshot cp0,
+        UnidadControlMicroprogramada.Snapshot microControl,
+        Cache.Snapshot cacheInstrucciones,
+        Cache.Snapshot cacheDatos,
+        MetricasDetalladasDTO metricasDetalladas,
+        List<String> salidaConsola,
         int[] memoriaDatos,
+        Map<String, Integer> memoriaSegmentada,
         List<InstruccionListadoDTO> memoriaInstrucciones,
         RegistroPipelineDTO ifId,
         RegistroPipelineDTO idEx,
@@ -32,6 +48,7 @@ public record EstadoSimulacionDTO(
         EstadisticasPredictorDTO predictor,
         List<FilaEspacioTiempo> diagramaEspacioTiempo,
         List<String> eventosCiclo,
+        List<EventoCiclo> eventosTipados,
         String logCiclo) {
 
     public record InstruccionListadoDTO(int direccionBytes, String hex, String ensamblador, String formato) {}
@@ -47,7 +64,7 @@ public record EstadoSimulacionDTO(
             Integer datoAEscribir) {}
 
     public record AluDetalleDTO(
-            String operacion,
+            AluControl operacion,
             Integer entradaA,
             Integer entradaB,
             Integer resultado,
@@ -57,10 +74,10 @@ public record EstadoSimulacionDTO(
 
     public record DatapathCicloDTO(
             SenalesControl senalesActivas,
-            Map<String, String> multiplexores,
+            EstadoMultiplexores multiplexores,
             List<String> componentesActivos,
-            String forwardA,
-            String forwardB,
+            OrigenForwarding forwardA,
+            OrigenForwarding forwardB,
             String detalleForwarding,
             boolean stallDatosActivo,
             boolean stallEstructuralActivo,
@@ -70,7 +87,8 @@ public record EstadoSimulacionDTO(
 
         public static DatapathCicloDTO inicial() {
             return new DatapathCicloDTO(
-                    SenalesControl.nop(), Map.of(), List.of(), "00", "00", null,
+                    SenalesControl.nop(), EstadoMultiplexores.vacio(), List.of(),
+                    OrigenForwarding.NINGUNO, OrigenForwarding.NINGUNO, null,
                     false, false, false, null, "Listo para iniciar");
         }
     }
@@ -86,8 +104,8 @@ public record EstadoSimulacionDTO(
     public EstadoSimulacionDTO conLog(String nuevoLog) {
         return new EstadoSimulacionDTO(configuracion, pc, ciclosReloj, instruccionesCompletadas, cpi,
                 burbujasTotales, flushesTotales, forwardingsTotales, riesgosEstructurales, riesgosDatos,
-                riesgosControl, finalizado, error, bancoRegistrosArreglo, bancoRegistros, memoriaDatos,
-                memoriaInstrucciones, ifId, idEx, exMem, memWb, datapath, predictor,
-                diagramaEspacioTiempo, eventosCiclo, nuevoLog);
+                riesgosControl, finalizado, error, bancoRegistrosArreglo, bancoRegistros, hi, lo, cp0,
+                microControl, cacheInstrucciones, cacheDatos, metricasDetalladas, salidaConsola, memoriaDatos, memoriaSegmentada, memoriaInstrucciones, ifId, idEx, exMem, memWb,
+                datapath, predictor, diagramaEspacioTiempo, eventosCiclo, eventosTipados, nuevoLog);
     }
 }

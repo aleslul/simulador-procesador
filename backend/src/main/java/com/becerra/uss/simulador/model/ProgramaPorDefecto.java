@@ -1,5 +1,7 @@
 package com.becerra.uss.simulador.model;
 
+import com.becerra.uss.simulador.exception.SolicitudInvalidaException;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -104,6 +106,42 @@ public final class ProgramaPorDefecto {
                 "");
     }
 
+    /** Llamada a función recursiva usando pila ($sp) y $ra (JAL/JR/MULT/MFLO/SYSCALL). */
+    public static String funcionPilaFactorial() {
+        return String.join("\n",
+                "# Factorial recursivo de 5 usando pila ($sp), JAL/JR, MULT/MFLO y SYSCALL",
+                ".text",
+                ".globl main",
+                "main:",
+                "    LI $a0, 5",
+                "    JAL fact",
+                "    MOVE $s0, $v0         # $s0 = 120",
+                "    MOVE $a0, $s0",
+                "    LI $v0, 1             # SYSCALL 1: imprimir entero",
+                "    SYSCALL",
+                "    LI $v0, 10            # SYSCALL 10: salir",
+                "    SYSCALL",
+                "fact:",
+                "    ADDIU $sp, $sp, -8",
+                "    SW $ra, 4($sp)",
+                "    SW $a0, 0($sp)",
+                "    SLTI $t0, $a0, 2",
+                "    BEQ $t0, $zero, rec",
+                "    LI $v0, 1",
+                "    ADDIU $sp, $sp, 8",
+                "    JR $ra",
+                "rec:",
+                "    ADDIU $a0, $a0, -1",
+                "    JAL fact",
+                "    LW $a0, 0($sp)",
+                "    LW $ra, 4($sp)",
+                "    ADDIU $sp, $sp, 8",
+                "    MULT $v0, $a0",
+                "    MFLO $v0",
+                "    JR $ra",
+                "");
+    }
+
     public static Map<String, String> ejemplos() {
         Map<String, String> mapa = new LinkedHashMap<>();
         mapa.put("BASICO_SIN_RIESGOS", basicoSinRiesgos());
@@ -112,11 +150,20 @@ public final class ProgramaPorDefecto {
         mapa.put("LOAD_USE_REORDENADO", loadUseReordenado());
         mapa.put("RIESGO_CONTROL_BUCLE", riesgoControlBucle());
         mapa.put("RIESGO_ESTRUCTURAL", riesgoEstructural());
+        mapa.put("FUNCION_PILA_FACTORIAL", funcionPilaFactorial());
         return mapa;
     }
 
     public static String porClave(String clave) {
         if (clave == null || clave.isBlank()) return riesgoLoadUse();
-        return ejemplos().getOrDefault(clave.trim().toUpperCase(), riesgoLoadUse());
+        String normalizada = clave.trim().toUpperCase();
+        Map<String, String> disponibles = ejemplos();
+        String programa = disponibles.get(normalizada);
+        if (programa == null) {
+            throw new SolicitudInvalidaException("EJEMPLO_INVALIDO",
+                    "Ejemplo desconocido: '" + clave + "'. Valores válidos: "
+                            + String.join(", ", disponibles.keySet()) + ".");
+        }
+        return programa;
     }
 }

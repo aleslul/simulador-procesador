@@ -9,28 +9,32 @@ public record SenalesControl(
         boolean memWrite,
         boolean branch,
         boolean jump,
-        String aluOp,
-        String aluControl) {
+        AluOp aluOp,
+        AluControl aluControl) {
 
     public static SenalesControl nop() {
-        return new SenalesControl(false, false, false, false, false, false, false, false, "00", "NOP");
+        return new SenalesControl(false, false, false, false, false, false, false, false, AluOp.SUMA_DIR, AluControl.NOP);
     }
 
     public static SenalesControl para(Opcode op) {
         return switch (op) {
-            case NOP -> nop();
-            case ADD, SUB, AND, OR, SLT -> new SenalesControl(
+            case NOP, SYSCALL, MULT, DIV -> nop();
+            case ADD, ADDU, SUB, SUBU, AND, OR, XOR, NOR, SLT, SLTU, SLL, SRL, SRA, MFHI, MFLO -> new SenalesControl(
                     true, false, false, true, false, false, false, false, op.getAluOp(), op.getAluControl());
-            case ADDI -> new SenalesControl(
+            case ADDI, ADDIU, SLTI, ANDI, ORI, XORI, LUI -> new SenalesControl(
                     false, true, false, true, false, false, false, false, op.getAluOp(), op.getAluControl());
-            case LW -> new SenalesControl(
+            case LW, LH, LHU, LB, LBU -> new SenalesControl(
                     false, true, true, true, true, false, false, false, op.getAluOp(), op.getAluControl());
-            case SW -> new SenalesControl(
+            case SW, SH, SB -> new SenalesControl(
                     false, true, false, false, false, true, false, false, op.getAluOp(), op.getAluControl());
-            case BEQ, BNE -> new SenalesControl(
+            case BEQ, BNE, BLEZ, BGTZ, BLTZ, BGEZ -> new SenalesControl(
                     false, false, false, false, false, false, true, false, op.getAluOp(), op.getAluControl());
-            case J -> new SenalesControl(
+            case J, JR -> new SenalesControl(
                     false, false, false, false, false, false, false, true, op.getAluOp(), op.getAluControl());
+            case JAL -> new SenalesControl(
+                    false, false, false, true, false, false, false, true, op.getAluOp(), op.getAluControl());
+            case JALR -> new SenalesControl(
+                    true, false, false, true, false, false, false, true, op.getAluOp(), op.getAluControl());
         };
     }
 
@@ -39,10 +43,10 @@ public record SenalesControl(
     }
 
     public SenalesControl soloEtapaMem() {
-        return new SenalesControl(false, false, false, false, memRead, memWrite, false, false, "00", "NOP");
+        return new SenalesControl(false, false, false, false, memRead, memWrite, false, false, AluOp.SUMA_DIR, AluControl.NOP);
     }
 
     public SenalesControl soloEtapaWb() {
-        return new SenalesControl(false, false, memToReg, regWrite, false, false, false, false, "00", "NOP");
+        return new SenalesControl(false, false, memToReg, regWrite, false, false, false, false, AluOp.SUMA_DIR, AluControl.NOP);
     }
 }

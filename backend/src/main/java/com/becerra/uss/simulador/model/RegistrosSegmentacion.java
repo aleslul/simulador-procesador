@@ -13,10 +13,15 @@ public final class RegistrosSegmentacion {
             int pcMas4,
             Instruccion instruccion,
             boolean predichoTomado,
+            int destinoPredicho,
             boolean burbuja) {
 
+        public IfId(int idInst, int pc, int pcMas4, Instruccion instruccion, boolean predichoTomado, boolean burbuja) {
+            this(idInst, pc, pcMas4, instruccion, predichoTomado, pcMas4, burbuja);
+        }
+
         public static IfId crearBurbuja() {
-            return new IfId(0, 0, 0, Instruccion.nop(), false, true);
+            return new IfId(0, 0, 0, Instruccion.nop(), false, 0, true);
         }
     }
 
@@ -33,10 +38,18 @@ public final class RegistrosSegmentacion {
             int rt,
             int rd,
             boolean predichoTomado,
+            int destinoPredicho,
             boolean burbuja) {
 
+        public IdEx(int idInst, int pc, int pcMas4, Instruccion instruccion, SenalesControl senales,
+                    int datoRs, int datoRt, int inmediatoExtendido, int rs, int rt, int rd,
+                    boolean predichoTomado, boolean burbuja) {
+            this(idInst, pc, pcMas4, instruccion, senales, datoRs, datoRt, inmediatoExtendido,
+                    rs, rt, rd, predichoTomado, pcMas4, burbuja);
+        }
+
         public static IdEx crearBurbuja() {
-            return new IdEx(0, 0, 0, Instruccion.nop(), SenalesControl.nop(), 0, 0, 0, 0, 0, 0, false, true);
+            return new IdEx(0, 0, 0, Instruccion.nop(), SenalesControl.nop(), 0, 0, 0, 0, 0, 0, false, 0, true);
         }
     }
 

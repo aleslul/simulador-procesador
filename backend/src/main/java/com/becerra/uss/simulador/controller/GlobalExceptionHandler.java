@@ -16,8 +16,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ErrorEnsambladoException.class)
     public ResponseEntity<ErrorDTO> alEnsamblar(ErrorEnsambladoException e) {
+        var lista = e.getErrores().stream()
+                .map(err -> new ErrorDTO.ErrorLineaDTO(err.linea(), err.mensaje()))
+                .toList();
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorDTO(e.getCodigo(), e.getMessage(), e.getLinea() > 0 ? e.getLinea() : null));
+                .body(new ErrorDTO(e.getCodigo(), e.getMessage(), e.getLinea() > 0 ? e.getLinea() : null, lista));
     }
 
     @ExceptionHandler(SolicitudInvalidaException.class)

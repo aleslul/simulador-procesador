@@ -3,6 +3,8 @@ package com.becerra.uss.simulador.service;
 import com.becerra.uss.simulador.DTO.EstadoSimulacionDTO;
 import com.becerra.uss.simulador.DTO.RespuestaInicioDTO;
 import com.becerra.uss.simulador.DTO.ResultadoComparacionDTO;
+import com.becerra.uss.simulador.DTO.SolicitudComparacionPersonalizadaDTO;
+import com.becerra.uss.simulador.DTO.SolicitudDepuracionDTO;
 import com.becerra.uss.simulador.DTO.SolicitudOperacionDTO;
 import com.becerra.uss.simulador.DTO.SolicitudSimulacionDTO;
 import com.becerra.uss.simulador.exception.SesionNoEncontradaException;
@@ -20,9 +22,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,6 +59,9 @@ public class SimuladorService {
         private final String programaFuente;
         private ProcesadorMips procesador;
         private volatile long ultimoUsoMs = System.currentTimeMillis();
+        private final Set<Integer> breakpointsPc = new HashSet<>();
+        private final Set<Integer> watchpointsRegistro = new HashSet<>();
+        private final Set<Integer> watchpointsMemoria = new HashSet<>();
 
         Sesion(ConfiguracionProcesador config, String programaFuente, ProcesadorMips procesador) {
             this.config = config;
@@ -65,21 +73,117 @@ public class SimuladorService {
 
         synchronized EstadoSimulacionDTO paso() { return procesador.ejecutarCiclo(); }
 
+        synchronized EstadoSimulacionDTO pasoAtras() { return procesador.retrocederCiclo(); }
+
         synchronized EstadoSimulacionDTO estado() { return procesador.estadoActual(); }
+
+        synchronized SolicitudDepuracionDTO configurarDepuracion(SolicitudDepuracionDTO req) {
+            if (req != null) {
+                if (req.breakpointsPc() != null) {
+                    breakpointsPc.clear();
+                    breakpointsPc.addAll(req.breakpointsPc());
+                }
+                if (req.watchpointsRegistro() != null) {
+                    watchpointsRegistro.clear();
+                    watchpointsRegistro.addAll(req.watchpointsRegistro());
+                }
+                if (req.watchpointsMemoria() != null) {
+                    watchpointsMemoria.clear();
+                    watchpointsMemoria.addAll(req.watchpointsMemoria());
+                }
+            }
+            return new SolicitudDepuracionDTO(
+                    Set.copyOf(breakpointsPc),
+                    Set.copyOf(watchpointsRegistro),
+                    Set.copyOf(watchpointsMemoria));
+        }
 
         synchronized EstadoSimulacionDTO ejecutarTodo(int maxCiclos) {
             int c = 0;
+            String motivoParada = null;
             while (!procesador.isFinalizado() && c < maxCiclos) {
-                procesador.ejecutarCiclo();
+                Map<Integer, Integer> regsAntes = capturarRegsObservados();
+                Map<Integer, Integer> memAntes = capturarMemObservada();
+                procesador.avanzarCiclo();
                 c++;
+                motivoParada = verificarParadaDepuracion(regsAntes, memAntes);
+                if (motivoParada != null) break;
             }
             EstadoSimulacionDTO est = procesador.estadoActual();
+            if (motivoParada != null) {
+                return est.conLog("Depuración: detenido en ciclo " + est.ciclosReloj() + " (" + motivoParada + ").");
+            }
             if (!procesador.isFinalizado()) {
                 return est.conLog("Se alcanzó el límite de " + maxCiclos + " ciclos sin terminar.");
             }
             return est.conLog("Ejecución completa en " + est.ciclosReloj()
                     + " ciclos | Instrucciones: " + est.instruccionesCompletadas()
                     + " | CPI: " + est.cpi());
+        }
+
+        synchronized EstadoSimulacionDTO ejecutarHastaCiclo(int cicloObjetivo) {
+            if (cicloObjetivo < procesador.getCiclosReloj()) {
+                // Retrocede usando snapshots si está dentro del historial, o reinicia y avanza desde 0
+                while (procesador.getCiclosReloj() > cicloObjetivo && procesador.puedeRetroceder()) {
+                    procesador.retrocederCiclo();
+                }
+                if (procesador.getCiclosReloj() > cicloObjetivo) {
+                    reiniciar();
+                }
+            }
+            String motivoParada = null;
+            while (!procesador.isFinalizado() && procesador.getCiclosReloj() < cicloObjetivo) {
+                Map<Integer, Integer> regsAntes = capturarRegsObservados();
+                Map<Integer, Integer> memAntes = capturarMemObservada();
+                procesador.avanzarCiclo();
+                motivoParada = verificarParadaDepuracion(regsAntes, memAntes);
+                if (motivoParada != null) break;
+            }
+            EstadoSimulacionDTO est = procesador.estadoActual();
+            if (motivoParada != null) {
+                return est.conLog("Depuración: detenido en ciclo " + est.ciclosReloj() + " (" + motivoParada + ").");
+            }
+            return est.conLog("Ejecutado hasta ciclo " + est.ciclosReloj() + ".");
+        }
+
+        private Map<Integer, Integer> capturarRegsObservados() {
+            if (watchpointsRegistro.isEmpty()) return Map.of();
+            Map<Integer, Integer> res = new HashMap<>();
+            for (Integer reg : watchpointsRegistro) {
+                if (reg >= 0 && reg < 32) {
+                    res.put(reg, procesador.leerRegistro(reg));
+                }
+            }
+            return res;
+        }
+
+        private Map<Integer, Integer> capturarMemObservada() {
+            if (watchpointsMemoria.isEmpty()) return Map.of();
+            Map<Integer, Integer> res = new HashMap<>();
+            for (Integer dir : watchpointsMemoria) {
+                res.put(dir, procesador.leerPalabraMemoriaSegura(dir));
+            }
+            return res;
+        }
+
+        private String verificarParadaDepuracion(Map<Integer, Integer> regsAntes, Map<Integer, Integer> memAntes) {
+            if (!breakpointsPc.isEmpty() && breakpointsPc.contains(procesador.getPc())) {
+                return "Breakpoint alcanzado en PC=" + procesador.getPc();
+            }
+            for (Map.Entry<Integer, Integer> e : regsAntes.entrySet()) {
+                int nuevo = procesador.leerRegistro(e.getKey());
+                if (nuevo != e.getValue()) {
+                    return "Watchpoint registro " + com.becerra.uss.simulador.model.BancoRegistros.nombreDe(e.getKey())
+                            + ": " + e.getValue() + " -> " + nuevo;
+                }
+            }
+            for (Map.Entry<Integer, Integer> e : memAntes.entrySet()) {
+                Integer nuevo = procesador.leerPalabraMemoriaSegura(e.getKey());
+                if (!Objects.equals(nuevo, e.getValue())) {
+                    return "Watchpoint memoria MEM[" + e.getKey() + "]: " + e.getValue() + " -> " + nuevo;
+                }
+            }
+            return null;
         }
 
         synchronized void reiniciar() {
@@ -109,6 +213,10 @@ public class SimuladorService {
     }
 
     public RespuestaInicioDTO iniciarOperacion(SolicitudOperacionDTO s) {
+        return iniciarOperacion(s, false);
+    }
+
+    public RespuestaInicioDTO iniciarOperacion(SolicitudOperacionDTO s, boolean comoPorDefecto) {
         if (s == null || s.operacion() == null || s.operacion().isBlank()) {
             throw new SolicitudInvalidaException("OPERACION_INVALIDA",
                     "Debe indicar una operación válida: ADD, SUB, AND, OR, SLT, ADDI, LW, SW, BEQ, BNE.");
@@ -124,9 +232,9 @@ public class SimuladorService {
         int tamMemoria = s.tamMemoriaDatosPalabras() != null
                 ? s.tamMemoriaDatosPalabras()
                 : ConfiguracionProcesador.porDefecto().tamMemoriaDatosPalabras();
-        if (tamMemoria < 8 || tamMemoria > 1024) {
+        if (tamMemoria < 8 || tamMemoria > ConfiguracionProcesador.MAX_PALABRAS_MEMORIA) {
             throw new SolicitudInvalidaException("CONFIGURACION_INVALIDA",
-                    "tamMemoriaDatosPalabras debe estar entre 8 y 1024.");
+                    "tamMemoriaDatosPalabras debe estar entre 8 y " + ConfiguracionProcesador.MAX_PALABRAS_MEMORIA + ".");
         }
 
         String programa = switch (op) {
@@ -185,11 +293,27 @@ public class SimuladorService {
                 s.tipoUnidadControl(),
                 tamMemoria
         );
-        return iniciar(solicitud, true);
+        return iniciar(solicitud, comoPorDefecto);
     }
 
     public EstadoSimulacionDTO ejecutarPaso(String sesionId) {
         return obtener(sesionId).paso();
+    }
+
+    public EstadoSimulacionDTO pasoAtras(String sesionId) {
+        return obtener(sesionId).pasoAtras();
+    }
+
+    public EstadoSimulacionDTO ejecutarHastaCiclo(String sesionId, int cicloObjetivo) {
+        if (cicloObjetivo < 0 || cicloObjetivo > MAX_CICLOS_LIMITE) {
+            throw new SolicitudInvalidaException("CICLO_OBJETIVO_INVALIDO",
+                    "cicloObjetivo debe estar entre 0 y " + MAX_CICLOS_LIMITE);
+        }
+        return obtener(sesionId).ejecutarHastaCiclo(cicloObjetivo);
+    }
+
+    public SolicitudDepuracionDTO configurarDepuracion(String sesionId, SolicitudDepuracionDTO req) {
+        return obtener(sesionId).configurarDepuracion(req);
     }
 
     public EstadoSimulacionDTO estado(String sesionId) {
@@ -218,28 +342,29 @@ public class SimuladorService {
         ProgramaEnsamblado programa = Ensamblador.ensamblar(fuente);
         ConfiguracionProcesador base = construirConfig(s);
 
+        boolean mediaCiclo = base.escrituraMediaCiclo();
         record Escenario(String nombre, ConfiguracionProcesador cfg) {}
         List<Escenario> escenarios = List.of(
                 new Escenario("1. Sin Pipeline (Secuencial 5 ciclos/inst)",
-                        new ConfiguracionProcesador(ModoPipeline.SIN_PIPELINE, false, false, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
+                        new ConfiguracionProcesador(ModoPipeline.SIN_PIPELINE, false, false, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
                 new Escenario("2. Pipeline SIN Forwarding (solo Stalls)",
-                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, false, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
+                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, false, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
                 new Escenario("3. Pipeline CON Forwarding (Estático No Tomado)",
-                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
+                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, false, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
                 new Escenario("4. Pipeline CON Forwarding + Salto en ID",
-                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, true, false, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
+                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, true, false, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
                 new Escenario("5. Pipeline CON Forwarding + Predictor 2-bits",
-                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.DINAMICA_2BIT, false, false, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
+                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.DINAMICA_2BIT, false, false, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras())),
                 new Escenario("6. Pipeline Memoria Unificada (Riesgo Estructural)",
-                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, true, true, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras()))
+                        new ConfiguracionProcesador(ModoPipeline.PIPELINE, true, true, PoliticaPrediccion.SIEMPRE_NO_TOMADO, false, true, mediaCiclo, base.tipoUnidadControl(), base.tamMemoriaDatosPalabras()))
         );
 
         List<ProcesadorMips> ejecutados = new ArrayList<>();
         for (Escenario esc : escenarios) {
-            ProcesadorMips cpu = new ProcesadorMips(esc.cfg(), programa);
+            ProcesadorMips cpu = new ProcesadorMips(esc.cfg(), programa, false);
             int pasos = 0;
             while (!cpu.isFinalizado() && pasos < MAX_CICLOS_POR_DEFECTO) {
-                cpu.ejecutarCiclo();
+                cpu.avanzarCiclo();
                 pasos++;
             }
             ejecutados.add(cpu);
@@ -261,6 +386,13 @@ public class SimuladorService {
                     ? Math.round(100.0 * ciclosBase / cpu.getCiclosReloj()) / 100.0
                     : null;
 
+            double periodoNs = ProcesadorMips.periodoRelojNsPorDefecto(esc.cfg());
+            double tiempoNs = Math.round(cpu.getCiclosReloj() * periodoNs * 100.0) / 100.0;
+            Double hitI = cpu.getCacheInstrucciones().estaHabilitada()
+                    ? cpu.getCacheInstrucciones().tasaAciertosPorcentaje() : null;
+            Double hitD = cpu.getCacheDatos().estaHabilitada()
+                    ? cpu.getCacheDatos().tasaAciertosPorcentaje() : null;
+
             tabla.add(new ResultadoComparacionDTO(
                     esc.nombre(),
                     esc.cfg().modo().name(),
@@ -277,7 +409,80 @@ public class SimuladorService {
                     cpu.getRiesgosEstructurales(),
                     cpu.getPredictor().precisionPorcentaje(),
                     ok,
-                    err
+                    err,
+                    periodoNs,
+                    tiempoNs,
+                    hitI,
+                    hitD
+            ));
+        }
+        return tabla;
+    }
+
+    /**
+     * Compara un programa sobre escenarios definidos libremente por el usuario (4.6).
+     */
+    public List<ResultadoComparacionDTO> compararPersonalizado(SolicitudComparacionPersonalizadaDTO req) {
+        if (req == null || req.escenarios() == null || req.escenarios().isEmpty()) {
+            SolicitudSimulacionDTO fallback = req == null ? null
+                    : new SolicitudSimulacionDTO(null, req.ejemplo(), req.programa(),
+                    null, null, null, null, null, null, null, null);
+            return comparar(fallback);
+        }
+        String fuente = (req.programa() != null && !req.programa().isBlank())
+                ? req.programa()
+                : ProgramaPorDefecto.porClave(req.ejemplo());
+        ProgramaEnsamblado programa = Ensamblador.ensamblar(fuente);
+
+        List<ProcesadorMips> ejecutados = new ArrayList<>();
+        List<ConfiguracionProcesador> cfgs = new ArrayList<>();
+        List<Double> periodos = new ArrayList<>();
+        for (SolicitudComparacionPersonalizadaDTO.EscenarioDTO esc : req.escenarios()) {
+            ConfiguracionProcesador cfg = construirConfig(esc.configuracion());
+            double periodo = (esc.periodoRelojNs() != null && esc.periodoRelojNs() > 0)
+                    ? esc.periodoRelojNs()
+                    : ProcesadorMips.periodoRelojNsPorDefecto(cfg);
+            ProcesadorMips cpu = new ProcesadorMips(cfg, programa, false);
+            int pasos = 0;
+            while (!cpu.isFinalizado() && pasos < MAX_CICLOS_POR_DEFECTO) {
+                cpu.avanzarCiclo();
+                pasos++;
+            }
+            ejecutados.add(cpu);
+            cfgs.add(cfg);
+            periodos.add(periodo);
+        }
+
+        Double tiempoBase = (ejecutados.get(0).isFinalizado() && ejecutados.get(0).getError() == null)
+                ? ejecutados.get(0).getCiclosReloj() * periodos.get(0)
+                : null;
+
+        List<ResultadoComparacionDTO> tabla = new ArrayList<>();
+        for (int i = 0; i < req.escenarios().size(); i++) {
+            SolicitudComparacionPersonalizadaDTO.EscenarioDTO esc = req.escenarios().get(i);
+            ProcesadorMips cpu = ejecutados.get(i);
+            ConfiguracionProcesador cfg = cfgs.get(i);
+            double periodo = periodos.get(i);
+            double tiempoNs = Math.round(cpu.getCiclosReloj() * periodo * 100.0) / 100.0;
+            boolean ok = cpu.isFinalizado() && cpu.getError() == null;
+            String err = cpu.getError();
+            if (!cpu.isFinalizado()) err = "LIMITE_CICLOS: no terminó en " + MAX_CICLOS_POR_DEFECTO + " ciclos.";
+            Double speedup = (ok && tiempoBase != null && tiempoNs > 0)
+                    ? Math.round(100.0 * tiempoBase / tiempoNs) / 100.0
+                    : null;
+            Double hitI = cpu.getCacheInstrucciones().estaHabilitada()
+                    ? cpu.getCacheInstrucciones().tasaAciertosPorcentaje() : null;
+            Double hitD = cpu.getCacheDatos().estaHabilitada()
+                    ? cpu.getCacheDatos().tasaAciertosPorcentaje() : null;
+            String nombre = (esc.nombre() != null && !esc.nombre().isBlank())
+                    ? esc.nombre() : "Escenario " + (i + 1);
+
+            tabla.add(new ResultadoComparacionDTO(
+                    nombre, cfg.modo().name(), cfg.forwardingHabilitado(), cfg.memoriaUnificada(),
+                    cfg.prediccionSaltos().name(), cpu.getCiclosReloj(), cpu.getInstruccionesCompletadas(),
+                    cpu.cpi(), speedup, cpu.getBurbujasTotales(), cpu.getFlushesTotales(),
+                    cpu.getForwardingsTotales(), cpu.getRiesgosEstructurales(),
+                    cpu.getPredictor().precisionPorcentaje(), ok, err, periodo, tiempoNs, hitI, hitD
             ));
         }
         return tabla;
@@ -310,7 +515,13 @@ public class SimuladorService {
                 s.memoriaUnificada() != null ? s.memoriaUnificada() : def.memoriaUnificada(),
                 s.escrituraMediaCiclo() != null ? s.escrituraMediaCiclo() : def.escrituraMediaCiclo(),
                 s.tipoUnidadControl() != null ? TipoControl.desdeTexto(s.tipoUnidadControl()) : def.tipoUnidadControl(),
-                s.tamMemoriaDatosPalabras() != null ? s.tamMemoriaDatosPalabras() : def.tamMemoriaDatosPalabras()
+                s.tamMemoriaDatosPalabras() != null ? s.tamMemoriaDatosPalabras() : def.tamMemoriaDatosPalabras(),
+                s.delaySlotHabilitado() != null ? s.delaySlotHabilitado() : def.delaySlotHabilitado(),
+                s.btbHabilitada() != null ? s.btbHabilitada() : def.btbHabilitada(),
+                s.tamanoTablaPredictor() != null ? s.tamanoTablaPredictor() : def.tamanoTablaPredictor(),
+                s.mapaMemoriaEstandar() != null ? s.mapaMemoriaEstandar() : def.mapaMemoriaEstandar(),
+                s.cacheInstrucciones() != null ? s.cacheInstrucciones() : def.cacheInstrucciones(),
+                s.cacheDatos() != null ? s.cacheDatos() : def.cacheDatos()
         );
     }
 
